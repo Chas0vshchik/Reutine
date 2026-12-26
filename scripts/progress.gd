@@ -1,6 +1,8 @@
 class_name ReutineProgress
 extends RefCounted
 
+const PuzzleRules = preload("res://scripts/puzzle_rules.gd")
+
 const SAVE_PATH = "user://chapter_one.json"
 const BACKUP_PATH = "user://chapter_one.backup.json"
 const DATE = "17 октября"
@@ -13,6 +15,7 @@ var hero: String = "alex"
 var episode: String = "alex_room"
 var dream: String = "routine"
 var running: bool = false
+var replay: bool = false
 var minigame_success: bool = false
 var current_screen: String = "location"
 var game_data: Dictionary = {}
@@ -31,6 +34,7 @@ func event(key: String) -> bool:
 	return bool(trial.get(key, canonical.get(key, false)))
 
 func begin(who: String, start: String, selected_dream: String = "routine") -> void:
+	replay = knows(who+"_day")
 	hero = who
 	episode = start
 	dream = selected_dream
@@ -66,7 +70,7 @@ func changes() -> Array[String]:
 	return result
 
 func finish(accept: bool) -> void:
-	if accept:
+	if accept or not replay:
 		canonical = trial.duplicate(true)
 		normalize(canonical)
 	trial.clear()
@@ -77,7 +81,7 @@ func finish(accept: bool) -> void:
 func pack() -> Dictionary:
 	return {"version": 1, "knowledge": knowledge, "canonical": canonical, "trial": trial,
 		"visited": visited, "seen_objects": seen_objects, "hero": hero, "episode": episode,
-		"dream": dream, "running": running, "minigame_success": minigame_success,
+		"dream": dream, "running": running, "replay": replay, "minigame_success": minigame_success,
 		"current_screen": current_screen, "game_data": game_data, "sound_enabled": sound_enabled}
 
 func save_game() -> bool:
@@ -105,11 +109,27 @@ func load_game() -> bool:
 		var parser = JSON.new()
 		if parser.parse(FileAccess.get_file_as_string(path)) != OK:
 			continue
-		var parsed = parser.data
+		var parsed = restore_numbers(parser.data)
 		if valid_save(parsed):
 			apply_save(parsed)
 			return true
 	return false
+
+func restore_numbers(value: Variant) -> Variant:
+	# JSON has one numeric type; grid coordinates must regain integer identity.
+	if value is float and is_finite(value) and value == floor(value) and absf(value)<2147483647:
+		return int(value)
+	if value is Array:
+		var result: Array = []
+		for element in value:
+			result.append(restore_numbers(element))
+		return result
+	if value is Dictionary:
+		var result: Dictionary = {}
+		for key in value:
+			result[key] = restore_numbers(value[key])
+		return result
+	return value
 
 func valid_save(value: Variant) -> bool:
 	if not value is Dictionary or value.get("version") != 1:
@@ -136,6 +156,14 @@ func valid_save(value: Variant) -> bool:
 				return false
 	if value.current_screen == "minigame":
 		var data: Dictionary = value.game_data
+		if data.get("layout") == 2:
+			if not PuzzleRules.valid(data):
+				return false
+		elif not valid_legacy_game(data):
+			return false
+	return value.hero in ["alex", "mia", "sam"] and value.dream in ["routine", "coffee", "courage", "listen"] and value.current_screen in ["location", "astral", "dream", "minigame", "outcome", "ending"]
+
+func valid_legacy_game(data: Dictionary) -> bool:
 		if not data.get("kind") in ["packing", "documents", "coffee", "parcels"]:
 			return false
 		if data.kind == "packing":
@@ -151,7 +179,7 @@ func valid_save(value: Variant) -> bool:
 				return false
 			if data.step < 0 or data.step > (4 if data.kind == "documents" else 3) or data.step != floor(data.step):
 				return false
-	return value.hero in ["alex", "mia", "sam"] and value.dream in ["routine", "coffee", "courage", "listen"] and value.current_screen in ["location", "astral", "dream", "minigame", "outcome", "ending"]
+		return true
 
 func apply_save(value: Dictionary) -> void:
 	knowledge = value.knowledge.duplicate(true)
@@ -163,6 +191,7 @@ func apply_save(value: Dictionary) -> void:
 	episode = value.episode
 	dream = value.dream
 	running = bool(value.get("running", false))
+	replay = bool(value.get("replay", false))
 	minigame_success = bool(value.get("minigame_success", false))
 	current_screen = value.current_screen
 	game_data = value.game_data.duplicate(true)

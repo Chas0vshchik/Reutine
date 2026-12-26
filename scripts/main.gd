@@ -3,6 +3,8 @@ extends Control
 const Progress = preload("res://scripts/progress.gd")
 const Story = preload("res://scripts/story.gd")
 const Art = preload("res://scripts/room_art.gd")
+const Puzzle = preload("res://scripts/visual_puzzle.gd")
+const PuzzleRules = preload("res://scripts/puzzle_rules.gd")
 const BG = Color("20232e")
 const CREAM = Color("eee0c7")
 const MUTED = Color("a8a5a8")
@@ -24,6 +26,10 @@ var dream_hero: String = "alex"
 var replay_target: String = ""
 var pause_panel: Panel
 var click_player: AudioStreamPlayer
+var puzzle: ReutineVisualPuzzle
+var hint_button: Button
+var highlight_generation: int = 0
+var highlights_visible: bool = false
 
 func _ready() -> void:
 	var theme_value = Theme.new()
@@ -124,6 +130,10 @@ func reset_view(kind: String, location: String = "astral") -> void:
 	dialog_panel = null
 	pause_panel = null
 	notification = null
+	puzzle = null
+	hint_button = null
+	highlight_generation += 1
+	highlights_visible = false
 	art = Art.new()
 	art.location = location
 	art.person = state.hero
@@ -178,7 +188,6 @@ func show_menu() -> void:
 		button("Продолжить",Rect2(98,477,280,54),continue_game,layer,true)
 	button("Новая история",Rect2(98,545 if saved else 477,280,54),confirm_new if saved else new_game)
 	button("Выйти",Rect2(98,612 if saved else 545,280,48),func(): get_tree().quit())
-	label_at("Сюжетный point-and-click • рабочий прототип\nНаведение — найти предмет. Клик — рассмотреть или действовать.",Rect2(760,570,430,90),17,MUTED)
 
 func confirm_new() -> void:
 	var overlay = modal("Начать заново?", "Текущее сохранение будет заменено после начала новой истории.")
@@ -215,7 +224,10 @@ func open_pause() -> void:
 	if is_instance_valid(pause_panel):
 		return
 	busy = true
-	pause_panel = modal("Небольшая пауза", "Таймер сборов остановлен. Продолжение вернёт вас к текущей сцене.")
+	sync_interaction()
+	if is_instance_valid(puzzle):
+		puzzle.suspend()
+	pause_panel = modal("Пауза", "")
 	button("Продолжить",Rect2(40,165,460,45),close_pause,pause_panel,true)
 	button("Сохранить игру",Rect2(40,220,220,45),save_now,pause_panel)
 	button("Главное меню",Rect2(280,220,220,45),func():
@@ -231,6 +243,9 @@ func close_pause() -> void:
 		pause_panel.queue_free()
 	pause_panel = null
 	busy = is_instance_valid(dialog_panel)
+	sync_interaction()
+	if is_instance_valid(puzzle):
+		puzzle.active = not busy and not puzzle.finished
 
 func modal(title: String, text: String) -> Panel:
 	var shade = Panel.new()
@@ -252,10 +267,9 @@ func show_location(with_intro: bool = true) -> void:
 	state.visited[state.episode] = true
 	reset_view("location",data.art)
 	header(data.title,"%s  •  %s  •  %s" % [Story.NAMES[state.hero],Progress.DATE,data.time])
-	panel(Rect2(0,555,1280,165),layer,Color("20232e"))
-	label_at("ОСМОТРЕТЬСЯ",Rect2(35,578,540,24),14,ACCENT)
-	tooltip = label_at("Наведите мышь на предмет. Подсветка покажет, что можно сделать.",Rect2(35,615,850,75),23)
-	button("Подсветить предметы",Rect2(970,607,270,48),reveal_hotspots)
+	panel(Rect2(0,600,1280,120),layer,Color("20232e"))
+	tooltip = label_at("",Rect2(35,628,1000,45),23)
+	hint_button = button("Подсветить",Rect2(1080,627,165,44),reveal_hotspots)
 	for object_data in data.objects:
 		make_hotspot(object_data)
 	autosave()
@@ -270,14 +284,18 @@ func show_location(with_intro: bool = true) -> void:
 		dialogue(lines)
 
 func make_hotspot(data: Array) -> void:
+	if data[3] == "@game" and seen("game"):
+		return
 	var r: Array = data[2]
 	var item = Button.new()
 	item.position = Vector2(r[0],r[1])
 	item.size = Vector2(r[2],r[3])
-	item.flat = true
+	item.flat = false
+	item.focus_mode = Control.FOCUS_NONE
 	item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	item.tooltip_text = data[1]
 	item.add_theme_stylebox_override("normal",style(Color.TRANSPARENT))
+	item.add_theme_stylebox_override("disabled",style(Color.TRANSPARENT))
 	item.add_theme_stylebox_override("hover",style(Color(0.95,0.8,0.6,0.10),ACCENT,2))
 	item.add_theme_stylebox_override("focus",style(Color.TRANSPARENT,ACCENT,2))
 	item.pressed.connect(func():
@@ -285,24 +303,49 @@ func make_hotspot(data: Array) -> void:
 			click_sound()
 			interact(data[0],data[3]))
 	item.mouse_entered.connect(func():
-		if is_instance_valid(tooltip):
+		if not busy and is_instance_valid(tooltip):
 			tooltip.text = data[1])
+	item.mouse_exited.connect(func():
+		if is_instance_valid(tooltip):
+			tooltip.text = "")
 	layer.add_child(item)
 	hotspots.append(item)
 
 func reveal_hotspots() -> void:
-	for h in hotspots:
-		h.add_theme_stylebox_override("normal",style(Color(0.95,0.8,0.6,0.08),Color(0.9,0.75,0.55,0.6),1))
-	var current = hotspots.duplicate()
+	if busy:
+		return
+	highlight_generation += 1
+	var generation = highlight_generation
+	highlights_visible = true
+	paint_hotspots()
 	get_tree().create_timer(3).timeout.connect(func():
-		for h in current:
-			if is_instance_valid(h):
-				h.add_theme_stylebox_override("normal",style(Color.TRANSPARENT)))
+		if generation == highlight_generation:
+			highlights_visible = false
+			paint_hotspots())
+
+func paint_hotspots() -> void:
+	for h in hotspots:
+		if not is_instance_valid(h):
+			continue
+		h.add_theme_stylebox_override("normal",style(Color(0.95,0.8,0.6,0.18),ACCENT,3) if highlights_visible else style(Color.TRANSPARENT))
+		h.add_theme_stylebox_override("hover",style(Color(0.95,0.8,0.6,0.25 if highlights_visible else 0.1),ACCENT,3 if highlights_visible else 2))
+
+func sync_interaction() -> void:
+	for h in hotspots:
+		if is_instance_valid(h):
+			h.disabled = busy
+			h.mouse_filter = Control.MOUSE_FILTER_IGNORE if busy else Control.MOUSE_FILTER_STOP
+			h.mouse_default_cursor_shape = Control.CURSOR_ARROW if busy else Control.CURSOR_POINTING_HAND
+	if is_instance_valid(hint_button):
+		hint_button.disabled = busy
+	if busy and is_instance_valid(tooltip):
+		tooltip.text = ""
 
 func dialogue(lines: Array, on_done: Callable = Callable()) -> void:
 	dialog_queue = lines.duplicate(true)
 	dialog_done = on_done
 	busy = true
+	sync_interaction()
 	advance_dialogue()
 
 func advance_dialogue() -> void:
@@ -310,6 +353,7 @@ func advance_dialogue() -> void:
 		remove_dialog()
 	if dialog_queue.is_empty():
 		busy = false
+		sync_interaction()
 		if dialog_done.is_valid():
 			var callback = dialog_done
 			dialog_done = Callable()
@@ -337,6 +381,8 @@ func seen(key: String) -> bool:
 	return bool(state.seen_objects.get(state.episode+":"+key,false))
 
 func interact(key: String, action: String) -> void:
+	if busy:
+		return
 	if not action.begins_with("@"):
 		mark_object(key)
 		say(action)
@@ -344,7 +390,9 @@ func interact(key: String, action: String) -> void:
 		return
 	match action:
 		"@next": go_next()
-		"@game": show_minigame()
+		"@game":
+			if not seen("game"):
+				show_minigame()
 		"@cafe":
 			if state.dream == "coffee" and state.minigame_success:
 				state.trial["coffee"] = true
@@ -433,7 +481,7 @@ func call_scene() -> void:
 func go_next() -> void:
 	var data: Dictionary = Story.EPISODES[state.episode]
 	if data.has("game") and not seen("game"):
-		say("Сначала закончу здесь: " + {"packing":"нужно собрать вещи.","documents":"остались входящие документы.","coffee":"ждут заказ.","parcels":"посылки ещё не разобраны."}[data.game])
+		say("Сначала закончу здесь: " + {"packing":"нужно собрать вещи.","network":"сборка пока не проходит.","coffee":"ждут заказ.","parcels":"маршрут ещё не готов."}[data.game])
 		return
 	if state.episode == "alex_street" and state.dream == "coffee" and state.minigame_success and not state.event("coffee"):
 		say("Я же ради этого торопился. Ещё успеваю зайти в кофейню.")
@@ -476,8 +524,7 @@ func go_next() -> void:
 func show_astral() -> void:
 	state.current_screen = "astral"
 	reset_view("astral","astral")
-	header("Между пробуждениями", "Та же дата. Другие окна.")
-	label_at("Сколько всего произошло, пока я смотрел в другую сторону?",Rect2(160,105,990,70),29)
+	header("Между пробуждениями")
 	for i in range(7):
 		var x = 36+i*172
 		if i<3:
@@ -485,10 +532,8 @@ func show_astral() -> void:
 			button(Story.NAMES[who],Rect2(x,435,160,47),func(): choose_hero(who),layer,true)
 		else:
 			label_at("Незнакомый" if i == 3 and state.canonical.contact else "· · ·",Rect2(x+10,435,170,47),18,MUTED)
-	panel(Rect2(35,524,1210,161))
-	label_at("Куда вернуться",Rect2(58,540,650,32),22,ACCENT)
-	label_at(next_hint(),Rect2(58,584,780,85),21)
-	button("Знакомые эпизоды",Rect2(930,588,285,50),show_replays)
+	button("Эпизоды",Rect2(930,618,245,48),show_replays)
+	button("?",Rect2(1188,618,54,48),func(): dialogue([["",next_hint()]]))
 	autosave()
 
 func next_hint() -> String:
@@ -531,12 +576,10 @@ func choose_hero(who: String, target: String = "") -> void:
 					state.seen_objects.erase(id+":game")
 			show_location(),layer,choice.id != "routine")
 	button("Назад в астрал",Rect2(85,638,270,48),show_astral)
-	if choices.size() == 1:
-		label_at("Другие сны появятся, когда вы увидите больше этого дня.",Rect2(85,400,1000,60),22,MUTED)
 
 func show_replays() -> void:
 	reset_view("replays","dream")
-	header("Знакомые эпизоды","Возврат сохраняет знания. Изменения событий вы подтвердите в конце дня.")
+	header("Эпизоды")
 	var row = 0
 	for who in ["alex","mia","sam"]:
 		var col = 0
@@ -554,19 +597,22 @@ func show_replays() -> void:
 func show_outcome() -> void:
 	state.current_screen = "outcome"
 	reset_view("outcome","dream")
-	header("След этого дня","Знания останутся с вами при любом выборе.")
-	label_at("Оставить всё так?",Rect2(100,115,1100,70),44)
-	var names = {"coffee":"Алекс заходит в кофейню", "drawing":"Мия рисует на стакане", "project":"Алекс рассказывает о своём проекте", "contact":"Сэм договаривается о встрече"}
 	var changes = state.changes()
-	var lines = ""
-	for key in changes:
-		lines += ("+  " if state.trial[key] else "−  ") + names[key] + "\n"
-	if changes.is_empty():
-		lines = "События остались прежними.\nУвиденное всё равно не пропадёт."
-	label_at(lines,Rect2(104,225,1070,220),28)
-	label_at("При изменении раннего события связанные поздние события будут пересчитаны.",Rect2(104,477,1030,65),19,MUTED)
-	button("Сохранить этот вариант",Rect2(104,578,420,58),func(): finish_run(true),layer,true)
-	button("Оставить прежний",Rect2(550,578,340,58),func(): finish_run(false))
+	var comparison = state.replay and not changes.is_empty()
+	header("След этого дня" if comparison else "")
+	label_at("Сохранить изменения?" if comparison else "День завершён",Rect2(100,130,1100,70),44)
+	var names = {"coffee":"Визит в кофейню", "drawing":"Рисунок на стакане", "project":"Разговор о проекте", "contact":"Новая встреча"}
+	if comparison:
+		for i in range(changes.size()):
+			var key: String = changes[i]
+			panel(Rect2(104,238+i*62,1000,50))
+			label_at("●" if state.trial[key] else "○",Rect2(125,245+i*62,40,36),24,ACCENT if state.trial[key] else MUTED)
+			label_at(names[key],Rect2(175,245+i*62,900,36),25)
+		button("Сохранить",Rect2(104,578,320,58),func(): finish_run(true),layer,true)
+		button("Оставить прежний",Rect2(450,578,340,58),func(): finish_run(false))
+	else:
+		label_at(Story.NAMES[state.hero]+"  /  "+Progress.DATE,Rect2(104,238,1000,45),25,MUTED)
+		button("Дальше",Rect2(104,578,320,58),func(): finish_run(true),layer,true)
 	autosave()
 
 func finish_run(accept: bool) -> void:
@@ -589,101 +635,39 @@ func show_ending() -> void:
 		show_astral(),layer,true)
 	autosave()
 
-func show_minigame(resume: bool = false) -> void:
-	if not resume:
-		var data: Dictionary = Story.EPISODES[state.episode]
-		var kind: String = data.get("game","packing")
-		state.game_data = {"kind":kind,"step":0,"picked":[],"remaining":35.0,"mistakes":0}
+func show_minigame(_resume: bool = false) -> void:
+	if seen("game"):
+		return
+	var kind: String = Story.EPISODES[state.episode].get("game","packing")
+	if state.game_data.get("layout") != 2 or state.game_data.get("kind") != kind:
+		var remaining: float = float(state.game_data.get("remaining",35.0))
+		state.game_data = PuzzleRules.create(kind)
+		state.game_data.remaining = remaining
 	state.current_screen = "minigame"
 	reset_view("minigame",Story.EPISODES[state.episode].art)
-	var kind: String = state.game_data.get("kind","packing")
-	clock = float(state.game_data.get("remaining",35.0))
-	header({"packing":"Собрать вещи","documents":"Входящие документы","coffee":"Заказ: маленький с молоком","parcels":"Посылки по маршруту"}[kind],"Миниигра  •  результат не отнимает возможность повторить")
-	panel(Rect2(115,120,1050,535),layer,Color("252935"))
-	if kind == "packing":
-		packing_ui()
-	else:
-		sorting_ui(kind)
-	autosave()
-
-func packing_ui() -> void:
-	label_at("Что взять с собой?",Rect2(150,146,950,45),31,ACCENT)
-	label_at("Нужны ключи, пропуск и зарядка. Остальное можно оставить дома.",Rect2(150,207,950,60),22)
-	var items = ["Ключи","Пропуск","Зарядка","Пульт","Старый чек","Зонт без ручки"]
-	for i in range(items.size()):
-		var item: String = items[i]
-		var picked: bool = item in state.game_data.picked
-		var b = button(("✓  " if picked else "")+item,Rect2(150+(i%3)*323,295+(i/3)*91,298,67),func(): packing_pick(item))
-		b.disabled = picked
-	if state.dream == "coffee":
-		timer_label = label_at("Осталось: %02d сек." % ceili(clock),Rect2(150,516,650,45),29,ACCENT)
-	else:
-		label_at("Сегодня можно не торопиться.",Rect2(150,516,800,45),22,MUTED)
-	button("Вернуться в комнату",Rect2(150,588,315,45),func(): show_location(false))
-
-func packing_pick(item: String) -> void:
-	if busy:
-		return
-	if item in ["Ключи","Пропуск","Зарядка"]:
-		state.game_data.picked.append(item)
-		state.game_data.remaining = clock
-		if state.game_data.picked.size() == 3:
-			finish_minigame(true)
-		else:
-			show_minigame(true)
-	else:
-		clock = maxf(0,clock-4)
-		state.game_data.remaining = clock
-		notify("Это останется дома." + (" −4 секунды" if state.dream == "coffee" else ""))
-
-func sorting_ui(kind: String) -> void:
-	var step: int = int(state.game_data.get("step",0))
-	var questions: Array = game_questions(kind)
-	if step >= questions.size():
+	clock = float(state.game_data.remaining)
+	header({"packing":"Сборы","network":"Локальная сборка","coffee":"Заказ № 1","parcels":"Маршрут"}[kind])
+	puzzle = Puzzle.new()
+	puzzle.position = Vector2(0,80)
+	puzzle.size = Vector2(1280,555)
+	puzzle.data = state.game_data
+	layer.add_child(puzzle)
+	puzzle.changed.connect(autosave)
+	puzzle.solved.connect(func():
+		busy = true
+		get_tree().create_timer(0.4).timeout.connect(func():
+			if screen == "minigame":
+				finish_minigame(true)))
+	button("←",Rect2(35,650,64,44),func():
+		puzzle.suspend()
+		show_location(false))
+	label_at(puzzle.instruction(),Rect2(125,650,1000,44),17,MUTED)
+	if kind == "packing" and state.dream == "coffee":
+		timer_label = label_at("%02d" % ceili(clock),Rect2(1095,650,130,44),30,ACCENT)
+	if PuzzleRules.complete(state.game_data):
 		finish_minigame(true)
-		return
-	var q: Dictionary = questions[step]
-	label_at("%s / %s" % [step+1,questions.size()],Rect2(150,144,900,40),19,ACCENT)
-	label_at(q.title,Rect2(150,200,950,75),31)
-	label_at(q.hint,Rect2(150,290,950,85),23,MUTED)
-	var choices: Array = q.choices
-	for i in range(choices.size()):
-		var answer: int = i
-		button(choices[i],Rect2(150+i*323,410,298,75),func(): answer_game(answer),layer,i == 0)
-	button("Вернуться к сцене",Rect2(150,583,315,45),func(): show_location(false))
-	label_at("Ошибку можно исправить. Заказ и сюжет не потеряются.",Rect2(150,514,950,45),19,MUTED)
-
-func game_questions(kind: String) -> Array:
-	match kind:
-		"documents":
-			return [
-				{"title":"Договор с поставщиком","hint":"Подписан обеими сторонами. Срок действия — до конца года.","choices":["В работу","На подпись","В архив"],"answer":0},
-				{"title":"Акт за прошлый год","hint":"Оплачен. Проверен. Все подписи на месте.","choices":["В работу","На подпись","В архив"],"answer":2},
-				{"title":"Новая заявка","hint":"Расчёт приложен. Поле руководителя пока пустое.","choices":["В работу","На подпись","В архив"],"answer":1},
-				{"title":"Счёт за текущий месяц","hint":"Согласован. До оплаты осталось три дня.","choices":["В работу","На подпись","В архив"],"answer":0}]
-		"coffee":
-			return [
-				{"title":"Сначала — основа","hint":"Для маленького кофе с молоком нужна порция эспрессо.","choices":["Кофейные зёрна","Чай","Какао"],"answer":0},
-				{"title":"Пропустить воду через кофе","hint":"Нужна небольшая порция, иначе в стакане не останется места.","choices":["30 мл воды","Полный стакан","Без воды"],"answer":0},
-				{"title":"Теперь молоко","hint":"Посетитель просил мягкий вкус. Подогретое, с небольшим слоем пены.","choices":["Холодная вода","Тёплое молоко","Ещё кофе"],"answer":1}]
-		"parcels":
-			return [
-				{"title":"Посылка: Дом 8, квартира 31","hint":"Маршрут начинается с домов 4–12. Это первая часть сумки.","choices":["Первый отсек","Второй отсек","Третий отсек"],"answer":0},
-				{"title":"Пакет: Дом 27, квартира 5","hint":"Дома 20–30 — после обеда. Их кладём во второй отсек.","choices":["Первый отсек","Второй отсек","Третий отсек"],"answer":1},
-				{"title":"Коробка: Дом 42, квартира 9","hint":"Дальние дома, от 40 и выше, — конец маршрута.","choices":["Первый отсек","Второй отсек","Третий отсек"],"answer":2}]
-	return []
-
-func answer_game(answer: int) -> void:
-	if busy:
-		return
-	var questions = game_questions(state.game_data.kind)
-	var step: int = int(state.game_data.step)
-	if answer == questions[step].answer:
-		state.game_data.step = step+1
-		show_minigame(true)
 	else:
-		state.game_data.mistakes = int(state.game_data.mistakes)+1
-		notify("Проверю ещё раз. Подсказка — на карточке.")
+		autosave()
 
 func finish_minigame(success: bool) -> void:
 	var kind: String = state.game_data.get("kind","packing")
@@ -694,7 +678,7 @@ func finish_minigame(success: bool) -> void:
 	if kind == "packing":
 		dialogue([[Story.NAMES[state.hero],"Всё на месте. Даже время осталось." if success else "Пока искал зарядку, время вышло. Значит, в другой раз." ]])
 	else:
-		dialogue([[Story.NAMES[state.hero],{"documents":"Готово. До обеда ещё далеко, а папка уже пустая.","coffee":"Осталось отдать стакан. Осторожно, горячий.","parcels":"Теперь хотя бы не придётся искать коробки под дождём."}[kind]]])
+		dialogue([[Story.NAMES[state.hero],{"network":"Сборка прошла. Теперь можно отправить изменения.","coffee":"Осталось отдать стакан. Осторожно, горячий.","parcels":"Так успею до закрытия. И через восьмой дом по пути."}[kind]]])
 	autosave()
 
 func _process(delta: float) -> void:

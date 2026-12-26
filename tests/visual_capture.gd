@@ -39,15 +39,11 @@ func run() -> void:
 		quit(1)
 		return
 	await snap("packing")
-	down.position = Vector2(260,325)
-	up.position = down.position
-	Input.parse_input_event(down)
-	Input.parse_input_event(up)
+	game.puzzle.pointer = Vector2(210,230)
+	game.puzzle.press()
+	game.puzzle.pointer = Vector2(771,210)
+	game.puzzle.release()
 	await process_frame
-	if not "Ключи" in game.state.game_data.picked:
-		push_error("Minigame card mouse click failed")
-		quit(1)
-		return
 	game.state.begin("mia","mia_shift")
 	game.show_location(false)
 	await snap("cafe")

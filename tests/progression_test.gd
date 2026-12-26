@@ -2,6 +2,8 @@ extends SceneTree
 
 const Progress = preload("res://scripts/progress.gd")
 const Story = preload("res://scripts/story.gd")
+const Rules = preload("res://scripts/puzzle_rules.gd")
+const Solutions = preload("res://tests/puzzle_solutions.gd")
 var failures: int = 0
 var checks: int = 0
 var game: Control
@@ -33,14 +35,12 @@ func next() -> void:
 
 func complete_game() -> void:
 	game.show_minigame()
-	if game.state.game_data.kind == "packing":
-		for item in ["Ключи","Пропуск","Зарядка"]:
-			game.packing_pick(item)
-	else:
-		while game.screen == "minigame":
-			var questions = game.game_questions(game.state.game_data.kind)
-			game.answer_game(questions[int(game.state.game_data.step)].answer)
+	check(Solutions.solve(game.state.game_data),"Visual puzzle has a playable solution")
+	game.finish_minigame(true)
 	close_dialog()
+	var finished_episode = game.state.episode
+	game.show_minigame()
+	check(game.screen == "location" and game.state.episode == finished_episode,"Completed task cannot reopen")
 
 func finish() -> void:
 	check(game.screen == "outcome","Day must reach confirmation")
@@ -160,7 +160,9 @@ func run() -> void:
 	fresh()
 	game.state.begin("alex","alex_room","coffee")
 	game.state.current_screen = "minigame"
-	game.state.game_data = {"kind":"packing","picked":["Ключи"],"remaining":12.5}
+	game.state.game_data = Rules.create("packing")
+	game.state.game_data.remaining = 12.5
+	Rules.place(game.state.game_data,0,Vector2i(1,0),0)
 	check(game.state.save_game(),"First save succeeds")
 	game.state.learn("backup_fact")
 	check(game.state.save_game(),"Replacing save succeeds")
@@ -168,7 +170,7 @@ func run() -> void:
 	loaded.storage_path = game.state.storage_path
 	loaded.backup_path = game.state.backup_path
 	check(loaded.load_game(),"Load succeeds")
-	check(loaded.dream == "coffee" and loaded.game_data.remaining == 12.5 and loaded.game_data.picked == ["Ключи"],"Exact minigame restoration")
+	check(loaded.dream == "coffee" and loaded.game_data.remaining == 12.5 and loaded.game_data.placements[0] == [1,0],"Exact minigame restoration")
 	check(loaded.knows("backup_fact"),"Knowledge round trip")
 	var broken = FileAccess.open(game.state.storage_path,FileAccess.WRITE)
 	broken.store_string("{broken")
