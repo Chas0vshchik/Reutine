@@ -63,14 +63,15 @@ static func rotate_mask(mask: int) -> int:
 	return ((mask << 1) & 15) | ((mask >> 3) & 1)
 
 static func solved_network(variant: int = 0) -> Array:
+	var routes = [
+		[[0,0],[1,0],[1,1],[2,1],[2,2],[1,2],[0,2],[0,3]],
+		[[0,0],[0,1],[1,1],[1,2],[2,2],[2,1],[2,0],[3,0]],
+		[[0,0],[1,0],[2,0],[2,1],[1,1],[0,1],[0,2],[0,3]]]
 	var path: Array[Vector2i] = []
-	for y in range(4):
-		for x in range(4):
-			var point = Vector2i(x if y%2 == 0 else 3-x,y)
-			path.append(Vector2i(point.y,point.x) if variant%2 else point)
+	for point in routes[posmod(variant,3)]: path.append(Vector2i(point[0],point[1]))
 	var result: Array = []
 	result.resize(16)
-	result.fill(0)
+	result.fill(5)
 	for i in range(path.size()):
 		var prev = path[i-1] if i>0 else Vector2i(-1,0)
 		var after = path[i+1] if i<path.size()-1 else (Vector2i(4,0) if variant%2 else Vector2i(0,4))
@@ -143,7 +144,7 @@ static func release_pour(data: Dictionary) -> bool:
 static func complete(data: Dictionary) -> bool:
 	match data.kind:
 		"packing": return not null in data.placements
-		"network": return powered(data).size() == 16 and (int(data.board[3 if int(data.get("variant",0))%2 else 12]) & (2 if int(data.get("variant",0))%2 else 4)) != 0
+		"network": return (3 if int(data.get("variant",0))%2 else 12) in powered(data) and (int(data.board[3 if int(data.get("variant",0))%2 else 12]) & (2 if int(data.get("variant",0))%2 else 4)) != 0
 		"coffee": return int(data.stage) == 2 and not data.overflow
 		"parcels":
 			if data.path.back() != [2,3]:

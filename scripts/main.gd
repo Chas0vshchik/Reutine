@@ -349,14 +349,18 @@ func sync_interaction() -> void:
 
 func dialogue(lines: Array, on_done: Callable = Callable()) -> void:
 	dialog_queue = []
+	var pattern = RegEx.new()
+	pattern.compile("[^.!?…]+[.!?…]*[»\"]?")
 	for entry in lines:
-		var words = str(entry[1]).split(" ")
 		var page = ""
-		for word in words:
-			if page.length()+word.length()>150 or ThemeDB.fallback_font.get_multiline_string_size(page+" "+word,HORIZONTAL_ALIGNMENT_LEFT,970,20).y>82:
+		for match_value in pattern.search_all(str(entry[1])):
+			var sentence = match_value.get_string().strip_edges()
+			if sentence.is_empty(): continue
+			var combined = page+(" " if not page.is_empty() else "")+sentence
+			if not page.is_empty() and ThemeDB.fallback_font.get_multiline_string_size(combined,HORIZONTAL_ALIGNMENT_LEFT,970,20).y>82:
 				dialog_queue.append([entry[0],page])
-				page = ""
-			page += (" " if not page.is_empty() else "")+word
+				page = sentence
+			else: page = combined
 		if not page.is_empty(): dialog_queue.append([entry[0],page])
 	dialog_done = on_done
 	busy = true
@@ -377,7 +381,10 @@ func advance_dialogue() -> void:
 	var entry: Array = dialog_queue.pop_front()
 	dialog_panel = panel(Rect2(15,554,1250,154),layer,Color("252734"))
 	label_at(str(entry[0]),Rect2(25,12,940,27),18,ACCENT,dialog_panel)
-	label_at(str(entry[1]),Rect2(25,45,970,100),20,CREAM,dialog_panel)
+	var text_size = 20
+	while text_size>14 and ThemeDB.fallback_font.get_multiline_string_size(str(entry[1]),HORIZONTAL_ALIGNMENT_LEFT,970,text_size).y>90:
+		text_size -= 1
+	label_at(str(entry[1]),Rect2(25,45,970,100),text_size,CREAM,dialog_panel)
 	button("Далее  →" if not dialog_queue.is_empty() else "Закрыть",Rect2(1050,80,170,48),advance_dialogue,dialog_panel,true)
 
 func remove_dialog() -> void:
@@ -518,7 +525,7 @@ func go_next() -> void:
 	var data: Dictionary = Story.EPISODES[state.episode]
 	for required in data.get("required",[]):
 		if not seen(required):
-			say("Сначала выключу будильник." if state.episode == "alex_room" else "Позавтракаю и выключу чайник." if state.episode == "alex_kitchen" else "Сначала пообедаю и посмотрю сообщение." if state.episode == "alex_lunch" else "Проверю исправление, загляну в свой черновик и отправлю изменения. Потом домой.")
+			say("Сначала выключу будильник." if state.episode == "alex_room" else "Позавтракаю и выключу чайник." if state.episode == "alex_kitchen" else "Сначала пообедаю и посмотрю сообщение." if state.episode == "alex_lunch" else "Нужно проверить исправление и отправить изменения.")
 			return
 	if data.has("game") and not seen("game"):
 		say("Сначала закончу здесь: " + {"packing":"нужно собрать вещи.","network":"сборка пока не проходит.","coffee":"ждут заказ.","parcels":"маршрут ещё не готов."}[data.game])
@@ -596,28 +603,22 @@ func next_hint() -> String:
 	return "Сэму знакомо это молчание в переписке. На этот раз можно обойтись без шутки."
 
 func choose_hero(who: String, target: String = "") -> void:
-	dream_hero = who
-	replay_target = Story.STARTS[who] if target.is_empty() else target
-	reset_view("dream","dream")
-	header("Перед пробуждением",Story.NAMES[who]+"  •  "+Progress.DATE)
-	label_at("Что останется от сна?",Rect2(85,125,1100,65),42)
+	var start: String = Story.STARTS[who] if target.is_empty() else target
 	var choices = Story.dreams(who,state)
-	for i in range(choices.size()):
-		var choice: Dictionary = choices[i]
-		var y = 235+i*124
-		panel(Rect2(85,y,1110,107))
-		label_at(choice.title,Rect2(110,y+12,740,30),24,ACCENT)
-		label_at(choice.text,Rect2(110,y+49,770,52),18)
-		button("Проснуться",Rect2(935,y+26,230,51),func():
-			state.begin(who,replay_target,choice.id)
-			# Every run has its own interaction checklist, even when replaying an episode.
-			for id in Story.EPISODES:
-				if Story.EPISODES[id].hero == who:
-					for obj in Story.EPISODES[id].objects:
-						state.seen_objects.erase(id+":"+str(obj[0]))
-					state.seen_objects.erase(id+":game")
-			show_location(),layer,choice.id != "routine")
-	button("Назад в астрал",Rect2(85,638,270,48),show_astral)
+	var selected: String = choices.back().id
+	var signature = "day_"+who+"_"+selected+"_"+str(state.canonical.coffee)+"_"+str(state.canonical.drawing)+"_"+str(state.canonical.project)
+	var fresh = not state.knows(signature)
+	var overlay = modal("Начать день — "+Story.NAMES[who]+"?", "Кажется, меня ждёт что-то новое" if fresh else "Кажется, я это уже видел")
+	button("Начать",Rect2(40,195,220,48),func():
+		state.learn(signature)
+		state.begin(who,start,selected)
+		for id in Story.EPISODES:
+			if Story.EPISODES[id].hero == who:
+				for obj in Story.EPISODES[id].objects:
+					state.seen_objects.erase(id+":"+str(obj[0]))
+				state.seen_objects.erase(id+":game")
+		show_location(),overlay,true)
+	button("Отмена",Rect2(280,195,220,48),func(): overlay.queue_free(),overlay)
 
 func show_replays() -> void:
 	reset_view("replays","dream")

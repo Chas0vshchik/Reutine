@@ -52,7 +52,7 @@ func stroke(a: Vector2, b: Vector2, color: Color, width: float = 3) -> void:
 func instruction() -> String:
 	match data.kind:
 		"packing": return "Выберите вещь · «Повернуть» меняет её положение · перетащите в сумку"
-		"network": return "Поворачивайте узлы, чтобы сигнал прошёл через все модули"
+		"network": return "Соедините вход с выходом · лишние модули можно не использовать"
 		"coffee": return "Удерживайте нагрев до отметки · затем догрейте" if data.get("appliance") == "microwave" else "Удерживайте подачу · отпустите на отметке"
 		"parcels": return "Проведите маршрут через три доставки до кофейни · назад — отменить шаг"
 	return ""
