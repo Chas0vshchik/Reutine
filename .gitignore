@@ -4,6 +4,7 @@
 *.log
 /tests/*.json
 /tests/*.png
+/tests/*.png.import
 /tmp/
 /builds/
 /export_credentials.cfg

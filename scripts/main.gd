@@ -23,6 +23,7 @@ var screen: String = "menu"
 var dream_hero: String = "alex"
 var replay_target: String = ""
 var pause_panel: Panel
+var click_player: AudioStreamPlayer
 
 func _ready() -> void:
 	var theme_value = Theme.new()
@@ -31,6 +32,7 @@ func _ready() -> void:
 	theme_value.set_color("font_color", "Button", CREAM)
 	theme_value.set_color("font_hover_color", "Button", Color.WHITE)
 	theme = theme_value
+	setup_sound()
 	show_menu()
 	if "--smoke-capture" in OS.get_cmdline_user_args():
 		state.storage_path = "res://tests/capture_save.json"
@@ -41,6 +43,27 @@ func _ready() -> void:
 		await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png("res://tests/prototype.png")
 		get_tree().quit()
+
+func setup_sound() -> void:
+	click_player = AudioStreamPlayer.new()
+	add_child(click_player)
+	var stream = AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = 22050
+	var bytes = PackedByteArray()
+	bytes.resize(1323*2)
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 1107
+	for i in range(1323):
+		var envelope = exp(-float(i)/150.0)
+		var sample = int(rng.randf_range(-1,1)*envelope*3800)
+		bytes.encode_s16(i*2,sample)
+	stream.data = bytes
+	click_player.stream = stream
+
+func click_sound() -> void:
+	if state.sound_enabled:
+		click_player.play()
 
 func style(color: Color, border: Color = Color.TRANSPARENT, width: int = 0, radius: int = 8) -> StyleBoxFlat:
 	var s = StyleBoxFlat.new()
@@ -82,6 +105,7 @@ func button(value: String, rect: Rect2, callback: Callable, parent: Node = layer
 	item.add_theme_stylebox_override("hover", style(Color("785f53"), ACCENT, 1))
 	item.add_theme_stylebox_override("pressed", style(Color("4c4143"), ACCENT, 1))
 	item.add_theme_stylebox_override("focus", style(Color.TRANSPARENT, ACCENT, 2))
+	item.pressed.connect(click_sound)
 	item.pressed.connect(callback)
 	parent.add_child(item)
 	return item
@@ -105,6 +129,7 @@ func reset_view(kind: String, location: String = "astral") -> void:
 	art.person = state.hero
 	art.night = state.episode.ends_with("home") or state.episode.ends_with("evening") or state.episode == "sam_call"
 	art.ink = state.event("drawing")
+	art.fourth_revealed = bool(state.canonical.contact)
 	art.visitor = "alex" if state.episode == "mia_shift" else "sam" if state.episode == "mia_evening" else "mia"
 	art.size = Vector2(1280,720)
 	layer.add_child(art)
@@ -196,6 +221,10 @@ func open_pause() -> void:
 	button("Главное меню",Rect2(280,220,220,45),func():
 		save_now()
 		show_menu(),pause_panel)
+	button("Звуки интерфейса: " + ("вкл." if state.sound_enabled else "выкл."),Rect2(40,275,460,40),func():
+		state.sound_enabled = not state.sound_enabled
+		close_pause()
+		open_pause(),pause_panel)
 
 func close_pause() -> void:
 	if is_instance_valid(pause_panel):
@@ -253,6 +282,7 @@ func make_hotspot(data: Array) -> void:
 	item.add_theme_stylebox_override("focus",style(Color.TRANSPARENT,ACCENT,2))
 	item.pressed.connect(func():
 		if not busy:
+			click_sound()
 			interact(data[0],data[3]))
 	item.mouse_entered.connect(func():
 		if is_instance_valid(tooltip):
@@ -505,7 +535,7 @@ func choose_hero(who: String, target: String = "") -> void:
 		label_at("Другие сны появятся, когда вы увидите больше этого дня.",Rect2(85,400,1000,60),22,MUTED)
 
 func show_replays() -> void:
-	reset_view("replays","astral")
+	reset_view("replays","dream")
 	header("Знакомые эпизоды","Возврат сохраняет знания. Изменения событий вы подтвердите в конце дня.")
 	var row = 0
 	for who in ["alex","mia","sam"]:
@@ -523,7 +553,7 @@ func show_replays() -> void:
 
 func show_outcome() -> void:
 	state.current_screen = "outcome"
-	reset_view("outcome","astral")
+	reset_view("outcome","dream")
 	header("След этого дня","Знания останутся с вами при любом выборе.")
 	label_at("Оставить всё так?",Rect2(100,115,1100,70),44)
 	var names = {"coffee":"Алекс заходит в кофейню", "drawing":"Мия рисует на стакане", "project":"Алекс рассказывает о своём проекте", "contact":"Сэм договаривается о встрече"}
@@ -550,10 +580,8 @@ func show_ending() -> void:
 	state.current_screen = "ending"
 	reset_view("ending","astral")
 	label_at("Сколько ещё историй я не знаю?",Rect2(165,120,1050,80),40)
-	# Fourth silhouette becomes distinct without identifying the person.
-	art.location = "astral"
-	var glow = panel(Rect2(594,235,118,225),layer,Color(0.6,0.68,0.74,0.12))
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.fourth_revealed = true
+	art.queue_redraw()
 	label_at("КОНЕЦ ПЕРВОЙ ГЛАВЫ",Rect2(390,490,750,50),27,ACCENT)
 	label_at("Продолжение следует",Rect2(470,551,650,40),22,MUTED)
 	button("Вернуться в астрал",Rect2(440,624,400,54),func():

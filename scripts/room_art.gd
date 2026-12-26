@@ -6,6 +6,7 @@ var person: String = "alex"
 var night: bool = false
 var ink: bool = false
 var visitor: String = "mia"
+var fourth_revealed: bool = false
 var font: Font = ThemeDB.fallback_font
 const DARK = Color("191d29")
 const LINE = Color("282633")
@@ -254,7 +255,10 @@ func astral() -> void:
 		for i in range(7):
 			var x = 120+i*172
 			var y = 320+sin(i*0.8)*25
-			var c = Color("9ba9b0") if i<3 else Color("404754")
+			var c = Color("9ba9b0") if i<3 or (i == 3 and fourth_revealed) else Color("404754")
+			if i == 3 and fourth_revealed:
+				for ring in range(4):
+					draw_circle(Vector2(x,y+5),70+ring*17,Color(0.65,0.72,0.78,0.035))
 			draw_circle(Vector2(x,y-44),18,c)
 			poly([Vector2(x-15,y-23),Vector2(x+15,y-23),Vector2(x+31,y+72),Vector2(x-31,y+72)],c)
 			draw_arc(Vector2(x,y+79),42,0,TAU,48,Color("647581") if i<3 else Color("303948"),1,true)

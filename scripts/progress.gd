@@ -17,6 +17,7 @@ var minigame_success: bool = false
 var current_screen: String = "location"
 var game_data: Dictionary = {}
 var save_error: String = ""
+var sound_enabled: bool = true
 var storage_path: String = SAVE_PATH
 var backup_path: String = BACKUP_PATH
 
@@ -77,7 +78,7 @@ func pack() -> Dictionary:
 	return {"version": 1, "knowledge": knowledge, "canonical": canonical, "trial": trial,
 		"visited": visited, "seen_objects": seen_objects, "hero": hero, "episode": episode,
 		"dream": dream, "running": running, "minigame_success": minigame_success,
-		"current_screen": current_screen, "game_data": game_data}
+		"current_screen": current_screen, "game_data": game_data, "sound_enabled": sound_enabled}
 
 func save_game() -> bool:
 	save_error = ""
@@ -122,7 +123,35 @@ func valid_save(value: Variant) -> bool:
 	for key in ["hero", "episode", "dream", "current_screen"]:
 		if not value.get(key) is String:
 			return false
-	return value.hero in ["alex", "mia", "sam"] and value.current_screen in ["location", "astral", "dream", "minigame", "outcome", "ending"]
+	for key in ["running", "minigame_success"]:
+		if not value.get(key) is bool:
+			return false
+	for map_key in ["knowledge", "canonical", "trial", "visited", "seen_objects"]:
+		for flag in value[map_key].values():
+			if not flag is bool:
+				return false
+	if value.running:
+		for key in ["coffee", "drawing", "project", "contact"]:
+			if not value.trial.get(key) is bool:
+				return false
+	if value.current_screen == "minigame":
+		var data: Dictionary = value.game_data
+		if not data.get("kind") in ["packing", "documents", "coffee", "parcels"]:
+			return false
+		if data.kind == "packing":
+			if not data.get("picked") is Array or not (data.get("remaining") is float or data.get("remaining") is int):
+				return false
+			if data.remaining < 0 or data.remaining > 35 or data.picked.size() > 3:
+				return false
+			for item in data.picked:
+				if not item in ["Ключи", "Пропуск", "Зарядка"] or data.picked.count(item) != 1:
+					return false
+		else:
+			if not (data.get("step") is float or data.get("step") is int):
+				return false
+			if data.step < 0 or data.step > (4 if data.kind == "documents" else 3) or data.step != floor(data.step):
+				return false
+	return value.hero in ["alex", "mia", "sam"] and value.dream in ["routine", "coffee", "courage", "listen"] and value.current_screen in ["location", "astral", "dream", "minigame", "outcome", "ending"]
 
 func apply_save(value: Dictionary) -> void:
 	knowledge = value.knowledge.duplicate(true)
@@ -137,6 +166,7 @@ func apply_save(value: Dictionary) -> void:
 	minigame_success = bool(value.get("minigame_success", false))
 	current_screen = value.current_screen
 	game_data = value.game_data.duplicate(true)
+	sound_enabled = bool(value.get("sound_enabled", true))
 	normalize(canonical)
 	if running:
 		normalize(trial)
