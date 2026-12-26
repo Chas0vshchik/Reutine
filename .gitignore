@@ -1,3 +1,9 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+*.log
+/tests/*.json
+/tests/*.png
+/tmp/
+/builds/
+/export_credentials.cfg
