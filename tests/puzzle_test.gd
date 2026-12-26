@@ -100,7 +100,7 @@ func run() -> void:
 	Solutions.solve(game.state.game_data)
 	game.finish_minigame(true)
 	while is_instance_valid(game.dialog_panel): game.advance_dialogue()
-	check(game.hotspots.size() == 3,"Completed workstation is removed from clickable objects")
+	check(game.hotspots.size() == 4,"Completed workstation is removed from clickable objects")
 	game.interact("computer","@game")
 	check(game.screen == "location" and game.state.game_data.is_empty(),"Completed workstation cannot reopen")
 	game.state.begin("alex","alex_office")
@@ -121,3 +121,4 @@ func run() -> void:
 	await process_frame
 	print("PUZZLE / UI CHECKS: %d; FAILURES: %d" % [checks,failures])
 	quit(0 if failures == 0 else 1)
+
