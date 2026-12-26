@@ -30,7 +30,18 @@ func start(who: String, dream: String = "routine", target: String = "") -> void:
 
 func next() -> void:
 	close_dialog()
+	if game.state.episode == "alex_lunch":
+		for key in ["lunch","message"]: game.interact(key,"Осмотрено"); close_dialog()
+	if game.state.episode == "alex_afternoon":
+		for key in ["check","draft"]: game.interact(key,"Осмотрено"); close_dialog()
+		game.interact("send","@office_send"); close_dialog()
 	game.go_next()
+	if game.state.episode == "alex_lunch":
+		close_dialog()
+		next()
+		if game.state.episode == "alex_afternoon":
+			close_dialog()
+			next()
 	close_dialog()
 
 func complete_game() -> void:

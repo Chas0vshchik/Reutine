@@ -392,9 +392,16 @@ func interact(key: String, action: String) -> void:
 		say(action)
 		autosave()
 		return
-	if action not in ["@next", "@game", "@cafe", "@mia_cup"]:
+	if action not in ["@next", "@game", "@cafe", "@mia_cup", "@office_send"]:
 		mark_object(key)
 	match action:
+		"@office_send":
+			if not seen("check"):
+				say("Сначала проверю исправление. Вчера уже отправлял наспех.")
+			else:
+				mark_object(key)
+				say("Изменения отправлены. Написал коллеге, какие случаи проверил.
+Можно закрывать ноутбук.")
 		"@next": go_next()
 		"@game":
 			if not seen("game"):
@@ -486,6 +493,10 @@ func call_scene() -> void:
 
 func go_next() -> void:
 	var data: Dictionary = Story.EPISODES[state.episode]
+	for required in data.get("required",[]):
+		if not seen(required):
+			say("Сначала пообедаю и посмотрю сообщение." if state.episode == "alex_lunch" else "Проверю исправление, загляну в свой черновик и отправлю изменения. Потом домой.")
+			return
 	if data.has("game") and not seen("game"):
 		say("Сначала закончу здесь: " + {"packing":"нужно собрать вещи.","network":"сборка пока не проходит.","coffee":"ждут заказ.","parcels":"маршрут ещё не готов."}[data.game])
 		return
@@ -595,7 +606,7 @@ func show_replays() -> void:
 			if data.hero != who or not state.visited.get(id,false):
 				continue
 			var episode_id: String = id
-			button(data.title,Rect2(42+col*244,163+row*163,228,60),func(): choose_hero(who,episode_id))
+			button(data.title,Rect2(42+col*170,163+row*163,160,60),func(): choose_hero(who,episode_id))
 			col += 1
 		row += 1
 	button("Назад в астрал",Rect2(42,641,270,48),show_astral)
