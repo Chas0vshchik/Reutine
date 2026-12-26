@@ -18,6 +18,7 @@ var running: bool = false
 var replay: bool = false
 var minigame_success: bool = false
 var current_screen: String = "location"
+var game_archive: Dictionary = {}
 var game_data: Dictionary = {}
 var save_error: String = ""
 var sound_enabled: bool = true
@@ -43,6 +44,7 @@ func begin(who: String, start: String, selected_dream: String = "routine") -> vo
 	minigame_success = false
 	current_screen = "location"
 	game_data = {}
+	game_archive = {}
 	if who == "alex" and start == "alex_room":
 		trial["coffee"] = false
 		trial["drawing"] = false
@@ -79,10 +81,11 @@ func finish(accept: bool) -> void:
 	game_data = {}
 
 func pack() -> Dictionary:
+	if not game_data.is_empty(): game_archive[episode] = game_data.duplicate(true)
 	return {"version": 1, "knowledge": knowledge, "canonical": canonical, "trial": trial,
 		"visited": visited, "seen_objects": seen_objects, "hero": hero, "episode": episode,
 		"dream": dream, "running": running, "replay": replay, "minigame_success": minigame_success,
-		"current_screen": current_screen, "game_data": game_data, "sound_enabled": sound_enabled}
+		"current_screen": current_screen, "game_data": game_data, "game_archive":game_archive, "sound_enabled": sound_enabled}
 
 func save_game() -> bool:
 	save_error = ""
@@ -195,6 +198,7 @@ func apply_save(value: Dictionary) -> void:
 	minigame_success = bool(value.get("minigame_success", false))
 	current_screen = value.current_screen
 	game_data = value.game_data.duplicate(true)
+	game_archive = value.get("game_archive",{}).duplicate(true)
 	sound_enabled = bool(value.get("sound_enabled", true))
 	normalize(canonical)
 	if running:

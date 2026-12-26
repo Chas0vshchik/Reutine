@@ -97,6 +97,9 @@ func label_at(value: String, rect: Rect2, size_value: int = 20, color: Color = C
 	item.add_theme_font_size_override("font_size", size_value)
 	item.add_theme_color_override("font_color", color)
 	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	item.clip_text = true
+	item.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	item.add_theme_constant_override("line_spacing",0)
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(item)
 	return item
@@ -224,6 +227,12 @@ func open_pause() -> void:
 	if is_instance_valid(puzzle):
 		puzzle.suspend()
 	pause_panel = modal("Пауза", "")
+	if state.knows("astral") and state.running:
+		button("Вернуться в астрал",Rect2(40,100,460,45),func():
+			state.trial.clear()
+			state.running = false
+			state.game_data.clear()
+			show_astral(),pause_panel)
 	button("Продолжить",Rect2(40,165,460,45),close_pause,pause_panel,true)
 	button("Сохранить игру",Rect2(40,220,220,45),save_now,pause_panel)
 	button("Главное меню",Rect2(280,220,220,45),func():
@@ -339,7 +348,16 @@ func sync_interaction() -> void:
 		tooltip.text = ""
 
 func dialogue(lines: Array, on_done: Callable = Callable()) -> void:
-	dialog_queue = lines.duplicate(true)
+	dialog_queue = []
+	for entry in lines:
+		var words = str(entry[1]).split(" ")
+		var page = ""
+		for word in words:
+			if page.length()+word.length()>150 or ThemeDB.fallback_font.get_multiline_string_size(page+" "+word,HORIZONTAL_ALIGNMENT_LEFT,970,20).y>82:
+				dialog_queue.append([entry[0],page])
+				page = ""
+			page += (" " if not page.is_empty() else "")+word
+		if not page.is_empty(): dialog_queue.append([entry[0],page])
 	dialog_done = on_done
 	busy = true
 	sync_interaction()
@@ -359,7 +377,7 @@ func advance_dialogue() -> void:
 	var entry: Array = dialog_queue.pop_front()
 	dialog_panel = panel(Rect2(15,554,1250,154),layer,Color("252734"))
 	label_at(str(entry[0]),Rect2(25,12,940,27),18,ACCENT,dialog_panel)
-	label_at(str(entry[1]),Rect2(25,45,970,100),22,CREAM,dialog_panel)
+	label_at(str(entry[1]),Rect2(25,45,970,100),20,CREAM,dialog_panel)
 	button("Далее  →" if not dialog_queue.is_empty() else "Закрыть",Rect2(1050,80,170,48),advance_dialogue,dialog_panel,true)
 
 func remove_dialog() -> void:
@@ -392,9 +410,14 @@ func interact(key: String, action: String) -> void:
 		say(action)
 		autosave()
 		return
-	if action not in ["@next", "@game", "@cafe", "@mia_cup", "@office_send"]:
+	if action not in ["@next", "@game", "@cafe", "@mia_cup", "@office_send", "@kitchen_back"]:
 		mark_object(key)
 	match action:
+		"@kitchen_back":
+			autosave()
+			state.game_data = {}
+			state.episode = "alex_kitchen"
+			show_location(false)
 		"@office_send":
 			if not seen("check"):
 				say("Сначала проверю исправление. Вчера уже отправлял наспех.")
@@ -495,7 +518,7 @@ func go_next() -> void:
 	var data: Dictionary = Story.EPISODES[state.episode]
 	for required in data.get("required",[]):
 		if not seen(required):
-			say("Сначала пообедаю и посмотрю сообщение." if state.episode == "alex_lunch" else "Проверю исправление, загляну в свой черновик и отправлю изменения. Потом домой.")
+			say("Сначала выключу будильник." if state.episode == "alex_room" else "Позавтракаю и выключу чайник." if state.episode == "alex_kitchen" else "Сначала пообедаю и посмотрю сообщение." if state.episode == "alex_lunch" else "Проверю исправление, загляну в свой черновик и отправлю изменения. Потом домой.")
 			return
 	if data.has("game") and not seen("game"):
 		say("Сначала закончу здесь: " + {"packing":"нужно собрать вещи.","network":"сборка пока не проходит.","coffee":"ждут заказ.","parcels":"маршрут ещё не готов."}[data.game])
@@ -535,6 +558,8 @@ func go_next() -> void:
 		state.normalize(state.trial)
 		show_outcome()
 	else:
+		autosave()
+		state.game_data = {}
 		state.episode = data.next
 		show_location()
 
@@ -606,7 +631,7 @@ func show_replays() -> void:
 			if data.hero != who or not state.visited.get(id,false):
 				continue
 			var episode_id: String = id
-			button(data.title,Rect2(42+col*170,163+row*163,160,60),func(): choose_hero(who,episode_id))
+			button(data.title,Rect2(42+(col%5)*244,155+row*174+(col/5)*65,228,58),func(): choose_hero(who,episode_id))
 			col += 1
 		row += 1
 	button("Назад в астрал",Rect2(42,641,270,48),show_astral)
@@ -656,14 +681,17 @@ func show_minigame(_resume: bool = false) -> void:
 	if seen("game"):
 		return
 	var kind: String = Story.EPISODES[state.episode].get("game","packing")
+	if state.game_archive.has(state.episode):
+		state.game_data = state.game_archive[state.episode].duplicate(true)
 	if state.game_data.get("layout") != 2 or state.game_data.get("kind") != kind:
 		var remaining: float = float(state.game_data.get("remaining",35.0))
-		state.game_data = PuzzleRules.create(kind)
+		state.game_data = PuzzleRules.create(kind,randi_range(0,2))
 		state.game_data.remaining = remaining
 	state.current_screen = "minigame"
 	reset_view("minigame",Story.EPISODES[state.episode].art)
+	if state.episode == "alex_lunch": state.game_data["appliance"] = "microwave"
 	clock = float(state.game_data.remaining)
-	header({"packing":"Сборы","network":"Локальная сборка","coffee":"Заказ № 1","parcels":"Маршрут"}[kind])
+	header("Разогреть обед" if state.episode == "alex_lunch" else {"packing":"Сборы","network":"Локальная сборка","coffee":"Заказ № 1","parcels":"Маршрут"}[kind])
 	puzzle = Puzzle.new()
 	puzzle.position = Vector2(0,80)
 	puzzle.size = Vector2(1280,555)
@@ -690,6 +718,7 @@ func finish_minigame(success: bool) -> void:
 	var kind: String = state.game_data.get("kind","packing")
 	state.minigame_success = success if kind == "packing" else state.minigame_success
 	mark_object("game")
+	state.game_archive.erase(state.episode)
 	state.game_data = {}
 	show_location(false)
 	if kind == "packing":

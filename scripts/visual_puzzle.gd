@@ -9,7 +9,7 @@ const GOLD = Color("dbb184")
 const GREEN = Color("91c6aa")
 const RED = Color("cf847f")
 const ITEM_COLORS = [Color("d4ad72"),Color("92b5b4"),Color("aa9ac6")]
-const TRAY = [Vector2(185,205),Vector2(390,240),Vector2(190,440)]
+const TRAY = [Vector2(160,170),Vector2(410,170),Vector2(410,410)]
 const BAG = Vector2(680,185)
 const TILE = 66
 const NETWORK = Vector2(440,93)
@@ -19,6 +19,7 @@ const MAP_STEP = Vector2(125,94)
 var data: Dictionary
 var active: bool = true
 var finished: bool = false
+var selected_item: int = -1
 var dragging: int = -1
 var drag_turns: int = 0
 var drag_offset = Vector2.ZERO
@@ -50,9 +51,9 @@ func stroke(a: Vector2, b: Vector2, color: Color, width: float = 3) -> void:
 
 func instruction() -> String:
 	match data.kind:
-		"packing": return "Уложите вещи в сумку · правый клик — повернуть"
+		"packing": return "Выберите вещь · «Повернуть» меняет её положение · перетащите в сумку"
 		"network": return "Поворачивайте узлы, чтобы сигнал прошёл через все модули"
-		"coffee": return "Удерживайте подачу · отпустите на отметке"
+		"coffee": return "Удерживайте нагрев до отметки · затем догрейте" if data.get("appliance") == "microwave" else "Удерживайте подачу · отпустите на отметке"
 		"parcels": return "Проведите маршрут через три доставки до кофейни · назад — отменить шаг"
 	return ""
 
@@ -63,12 +64,10 @@ func _draw() -> void:
 	match data.kind:
 		"packing": draw_packing()
 		"network": draw_network()
-		"coffee": draw_coffee()
+		"coffee":
+			if data.get("appliance") == "microwave": draw_microwave()
+			else: draw_coffee()
 		"parcels": draw_map()
-	if feedback>0:
-		draw_arc(Vector2(640,515),14,0,TAU,32,RED,2,true)
-		stroke(Vector2(634,509),Vector2(646,521),RED,2)
-		stroke(Vector2(646,509),Vector2(634,521),RED,2)
 
 func draw_packing() -> void:
 	word(Vector2(180,105),"НА СТОЛЕ",15,GOLD)
@@ -94,27 +93,32 @@ func draw_packing() -> void:
 		var grid = Vector2i(((at-BAG)/TILE+Vector2(0.5,0.5)).floor())
 		var valid = Rules.can_place(data,dragging,grid,drag_turns)
 		if Rect2(BAG-Vector2(40,40),Vector2(410,280)).has_point(pointer):
-			for cell in Rules.cells(dragging,drag_turns):
+			for cell in Rules.cells(dragging,drag_turns,int(data.get("variant",0))):
 				box(Rect2(BAG+(Vector2(grid)+Vector2(cell[0],cell[1]))*TILE,Vector2.ONE*(TILE-3)),Color(0.5,0.8,0.65,0.28) if valid else Color(0.8,0.4,0.4,0.3),GREEN if valid else RED,2,4)
 		draw_piece(dragging,at,drag_turns,0.85)
-		# Mouse-only rotation control is available beside the bag.
-		box(Rect2(1060,248,65,65),Color("393d49"),GOLD,1)
-		word(Vector2(1072,292),"↻",36,GOLD)
+	box(Rect2(1030,420,135,52),Color("393d49"),GOLD if selected_item>=0 else Color("535663"),1)
+	word(Vector2(1040,452),"Повернуть",18,GOLD)
 	for i in range(3):
 		draw_circle(Vector2(785+i*32,460),6,GREEN if data.placements[i]!=null else Color("535663"))
 
 func item_position(item: int) -> Vector2:
 	if data.placements[item] == null:
-		return TRAY[item]
+		var shape = Rules.cells(item,int(data.turns[item]),int(data.get("variant",0)))
+		var width = 1
+		var height = 1
+		for cell in shape:
+			width = maxi(width,cell[0]+1)
+			height = maxi(height,cell[1]+1)
+		return Vector2(clampf(TRAY[item].x,130,625-width*TILE),clampf(TRAY[item].y,170,530-height*TILE))
 	return BAG+Vector2(data.placements[item][0],data.placements[item][1])*TILE
 
 func draw_piece(item: int, at: Vector2, turns: int, opacity: float = 1) -> void:
 	var color: Color = ITEM_COLORS[item]
 	color.a = opacity
-	var cells = Rules.cells(item,turns)
+	var cells = Rules.cells(item,turns,int(data.get("variant",0)))
 	for cell in cells:
 		var pos = at+Vector2(cell[0],cell[1])*TILE
-		box(Rect2(pos+Vector2(1,1),Vector2.ONE*(TILE-5)),color,Color(1,1,1,0.2),1,7)
+		box(Rect2(pos+Vector2(1,1),Vector2.ONE*(TILE-5)),color,GOLD if item == selected_item else Color(1,1,1,0.2),3 if item == selected_item else 1,7)
 	var center = at+Vector2(cells[0][0]+0.5,cells[0][1]+0.5)*TILE
 	if item == 0:
 		draw_arc(center,12,0,TAU,24,Color("65533e"),4,true)
@@ -145,7 +149,10 @@ func draw_network() -> void:
 				stroke(center,center+Vector2(Rules.DIRECTIONS[d])*WIRE_TILE/2,color,7)
 		draw_circle(center,9,Color("252a35"))
 		draw_arc(center,8,0,TAU,20,color,2,true)
-	stroke(NETWORK+Vector2(46,4*WIRE_TILE),NETWORK+Vector2(46,4*WIRE_TILE+25),GREEN if Rules.complete(data) else Color("7e8595"),7)
+	if int(data.get("variant",0))%2:
+		stroke(NETWORK+Vector2(4*WIRE_TILE,46),NETWORK+Vector2(4*WIRE_TILE+25,46),GREEN if Rules.complete(data) else Color("7e8595"),7)
+	else:
+		stroke(NETWORK+Vector2(46,4*WIRE_TILE),NETWORK+Vector2(46,4*WIRE_TILE+25),GREEN if Rules.complete(data) else Color("7e8595"),7)
 	word(Vector2(905,280),"↻",42,GOLD)
 	word(Vector2(900,320),"Клик",17)
 
@@ -188,6 +195,23 @@ func draw_coffee() -> void:
 	if data.overflow:
 		word(Vector2(705,487),"Перелито",18,RED)
 
+func draw_microwave() -> void:
+	box(Rect2(255,155,650,300),Color("a0a5aa"),Color("c3c6c7"),2,18)
+	box(Rect2(280,180,425,245),Color("252d38"),Color("585f69"),3)
+	box(Rect2(365,320,245,65),Color("c1bba7"),Color("ded4b9"),2,13)
+	for i in range(8):
+		draw_circle(Vector2(387+i*28,332),12,Color("9a9d67"))
+	var fill = float(data.fill)
+	box(Rect2(748,205,32,180),Color("343b46"))
+	box(Rect2(751,382-fill*160,26,fill*160),RED if data.overflow else GOLD)
+	for target in [0.28,0.86]:
+		stroke(Vector2(735,382-target*160),Vector2(795,382-target*160),GREEN,3)
+	for i in range(2):
+		box(Rect2(560+i*340,65,160,91),Color("3a3f49"),GREEN if int(data.stage)==i else Color("535562"),2)
+		word(Vector2(578+i*340,118),"Нагрев" if i == 0 else "Догреть",23)
+	box(Rect2(906,376,160,53),Color("393541"),RED if data.overflow else Color("5a5360"),1)
+	word(Vector2(928,410),"Заново",20)
+
 func map_pos(point: Array) -> Vector2:
 	return MAP+Vector2(point[0],point[1])*MAP_STEP
 
@@ -201,7 +225,7 @@ func draw_map() -> void:
 					continue
 				var middle = (map_pos(a)+map_pos(b))/2
 				stroke(map_pos(a),map_pos(b),Color("434c59"),12)
-				if not Rules.road_open(a,b):
+				if not Rules.road_open(a,b,int(data.get("variant",0))):
 					stroke(middle-Vector2(9,9),middle+Vector2(9,9),RED,5)
 					stroke(middle+Vector2(-9,9),middle+Vector2(9,-9),RED,5)
 	for i in range(1,data.path.size()):
@@ -260,14 +284,18 @@ func _gui_input(event: InputEvent) -> void:
 func press() -> void:
 	match data.kind:
 		"packing":
+			if Rect2(1030,420,135,52).has_point(pointer):
+				rotate_selected()
+				return
 			if dragging>=0 and Rect2(1060,248,65,65).has_point(pointer):
 				drag_turns = posmod(drag_turns+1,4)
 				drag_offset = Vector2.ONE*TILE/2
 				return
 			for item in range(2,-1,-1):
 				var origin = item_position(item)
-				for cell in Rules.cells(item,int(data.turns[item])):
+				for cell in Rules.cells(item,int(data.turns[item]),int(data.get("variant",0))):
 					if Rect2(origin+Vector2(cell[0],cell[1])*TILE,Vector2.ONE*TILE).has_point(pointer):
+						selected_item = item
 						dragging = item
 						drag_turns = int(data.turns[item])
 						drag_offset = pointer-origin
@@ -307,6 +335,15 @@ func release() -> void:
 		update_state()
 	tracing = false
 	queue_redraw()
+
+func rotate_selected() -> void:
+	if selected_item<0:
+		return
+	# Return a packed item to the table before rotating, so no collision is possible.
+	data.placements[selected_item] = null
+	data.turns[selected_item] = posmod(int(data.turns[selected_item])+1,4)
+	dragging = -1
+	update_state()
 
 func network_cell(at: Vector2) -> int:
 	if not Rect2(NETWORK,Vector2.ONE*WIRE_TILE*4).has_point(at):
@@ -351,7 +388,7 @@ func _process(delta: float) -> void:
 		feedback -= delta
 		queue_redraw()
 	if pouring:
-		Rules.pour(data,delta*(0.17+0.025*sin(elapsed*2)))
+		Rules.pour(data,delta*(0.15+0.02*int(data.get("variant",0))+0.025*sin(elapsed*2)))
 		if data.overflow:
 			pouring = false
 			changed.emit()

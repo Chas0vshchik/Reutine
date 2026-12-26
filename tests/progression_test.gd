@@ -31,7 +31,8 @@ func start(who: String, dream: String = "routine", target: String = "") -> void:
 func next() -> void:
 	close_dialog()
 	if game.state.episode == "alex_lunch":
-		for key in ["lunch","message"]: game.interact(key,"Осмотрено"); close_dialog()
+		game.show_minigame(); Solutions.solve(game.state.game_data); game.finish_minigame(true); close_dialog()
+		game.interact("message","Осмотрено"); close_dialog()
 	if game.state.episode == "alex_afternoon":
 		for key in ["check","draft"]: game.interact(key,"Осмотрено"); close_dialog()
 		game.interact("send","@office_send"); close_dialog()
@@ -45,6 +46,11 @@ func next() -> void:
 	close_dialog()
 
 func complete_game() -> void:
+	if game.state.episode == "alex_room":
+		game.interact("alarm","Осмотрено"); close_dialog()
+		game.go_next(); close_dialog()
+		game.show_minigame(); Solutions.solve(game.state.game_data); game.finish_minigame(true); close_dialog()
+		game.go_next(); close_dialog()
 	game.show_minigame()
 	check(Solutions.solve(game.state.game_data),"Visual puzzle has a playable solution")
 	game.finish_minigame(true)
@@ -123,7 +129,7 @@ func run() -> void:
 		check(game.state.knows("friend"),"Sam reveals friend")
 		check(not game.state.canonical.contact,"No premature ending")
 		# A timed failure permits finishing the day; failed trial is rejectable.
-		start("alex","coffee")
+		start("alex","coffee","alex_hall")
 		game.show_minigame()
 		game.clock = 0.001
 		game._process(0.1)

@@ -17,7 +17,7 @@ func run() -> void:
 	game.state.storage_path = "res://tests/visual_save.json"
 	game.state.backup_path = "res://tests/visual_backup.json"
 	await snap("menu")
-	game.state.begin("alex","alex_room")
+	game.state.begin("alex","alex_hall")
 	game.show_location()
 	await snap("bedroom")
 	while is_instance_valid(game.dialog_panel):

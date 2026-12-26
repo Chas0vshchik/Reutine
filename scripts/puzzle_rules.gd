@@ -8,12 +8,12 @@ const STOPS = [[1,0],[3,1],[4,3]]
 const ROADBLOCKS = [[[1,1],[2,1]], [[2,1],[3,1]], [[2,2],[2,3]], [[3,2],[3,3]]]
 const ROUTE_LIMIT = 13
 
-static func create(kind: String) -> Dictionary:
-	var data = {"kind":kind,"layout":2,"remaining":35.0}
+static func create(kind: String, variant: int = 0) -> Dictionary:
+	var data = {"kind":kind,"layout":2,"remaining":35.0,"variant":variant}
 	match kind:
 		"packing": data.merge({"placements":[null,null,null],"turns":[0,0,0]})
 		"network":
-			var board = solved_network()
+			var board = solved_network(variant)
 			for i in range(board.size()):
 				for turn in range([1,2,1,3,2,1,3,1,1,3,1,2,3,1,2,1][i]):
 					board[i] = rotate_mask(board[i])
@@ -22,8 +22,10 @@ static func create(kind: String) -> Dictionary:
 		"parcels": data["path"] = [[0,2]]
 	return data
 
-static func cells(item: int, turns: int) -> Array:
+static func cells(item: int, turns: int, variant: int = 0) -> Array:
 	var result: Array = SHAPES[item].duplicate(true)
+	if item == 0 and variant%3 == 1: result = [[0,0],[1,0],[2,0],[1,1]]
+	if item == 0 and variant%3 == 2: result = [[1,0],[2,0],[0,1],[1,1]]
 	for turn in range(posmod(turns,4)):
 		for i in range(result.size()):
 			result[i] = [-result[i][1],result[i][0]]
@@ -42,9 +44,9 @@ static func can_place(data: Dictionary, item: int, at: Vector2i, turns: int) -> 
 	for other in range(3):
 		if other == item or data.placements[other] == null:
 			continue
-		for cell in cells(other,int(data.turns[other])):
+		for cell in cells(other,int(data.turns[other]),int(data.get("variant",0))):
 			occupied.append([cell[0]+data.placements[other][0],cell[1]+data.placements[other][1]])
-	for cell in cells(item,turns):
+	for cell in cells(item,turns,int(data.get("variant",0))):
 		var point = [at.x+cell[0],at.y+cell[1]]
 		if point[0]<0 or point[0]>=5 or point[1]<0 or point[1]>=3 or point in occupied:
 			return false
@@ -60,17 +62,18 @@ static func place(data: Dictionary, item: int, at: Vector2i, turns: int) -> bool
 static func rotate_mask(mask: int) -> int:
 	return ((mask << 1) & 15) | ((mask >> 3) & 1)
 
-static func solved_network() -> Array:
+static func solved_network(variant: int = 0) -> Array:
 	var path: Array[Vector2i] = []
 	for y in range(4):
 		for x in range(4):
-			path.append(Vector2i(x if y%2 == 0 else 3-x,y))
+			var point = Vector2i(x if y%2 == 0 else 3-x,y)
+			path.append(Vector2i(point.y,point.x) if variant%2 else point)
 	var result: Array = []
 	result.resize(16)
 	result.fill(0)
 	for i in range(path.size()):
 		var prev = path[i-1] if i>0 else Vector2i(-1,0)
-		var after = path[i+1] if i<path.size()-1 else Vector2i(0,4)
+		var after = path[i+1] if i<path.size()-1 else (Vector2i(4,0) if variant%2 else Vector2i(0,4))
 		var mask: int = 0
 		for direction in range(4):
 			if path[i]+DIRECTIONS[direction] in [prev,after]:
@@ -98,10 +101,12 @@ static func powered(data: Dictionary) -> Array:
 				pending.append(next_index)
 	return reached
 
-static func road_open(a: Array, b: Array) -> bool:
+static func road_open(a: Array, b: Array, variant: int = 0) -> bool:
 	if absi(a[0]-b[0])+absi(a[1]-b[1]) != 1 or b[0]<0 or b[0]>4 or b[1]<0 or b[1]>3:
 		return false
-	for edge in ROADBLOCKS:
+	for index in range(ROADBLOCKS.size()):
+		if variant>0 and index == variant-1: continue
+		var edge = ROADBLOCKS[index]
 		if (a == edge[0] and b == edge[1]) or (b == edge[0] and a == edge[1]):
 			return false
 	return true
@@ -111,7 +116,7 @@ static func route_to(data: Dictionary, point: Array) -> bool:
 	if path.size()>1 and point == path[path.size()-2]:
 		path.pop_back()
 		return true
-	if path.size()>ROUTE_LIMIT or point in path or not road_open(path.back(),point):
+	if path.size()>ROUTE_LIMIT or point in path or not road_open(path.back(),point,int(data.get("variant",0))):
 		return false
 	path.append(point)
 	return true
@@ -138,7 +143,7 @@ static func release_pour(data: Dictionary) -> bool:
 static func complete(data: Dictionary) -> bool:
 	match data.kind:
 		"packing": return not null in data.placements
-		"network": return powered(data).size() == 16 and (int(data.board[12]) & 4) != 0
+		"network": return powered(data).size() == 16 and (int(data.board[3 if int(data.get("variant",0))%2 else 12]) & (2 if int(data.get("variant",0))%2 else 4)) != 0
 		"coffee": return int(data.stage) == 2 and not data.overflow
 		"parcels":
 			if data.path.back() != [2,3]:
@@ -171,7 +176,7 @@ static func valid(data: Dictionary) -> bool:
 		"network":
 			if not data.get("board") is Array or data.board.size()!=16:
 				return false
-			var solved = solved_network()
+			var solved = solved_network(int(data.get("variant",0)))
 			for i in range(16):
 				if not whole(data.board[i],1,15):
 					return false
@@ -197,7 +202,7 @@ static func valid(data: Dictionary) -> bool:
 			if data.path[0] != [0,2]:
 				return false
 			for i in range(1,data.path.size()):
-				if not road_open(data.path[i-1],data.path[i]):
+				if not road_open(data.path[i-1],data.path[i],int(data.get("variant",0))):
 					return false
 	return true
 

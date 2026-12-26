@@ -120,6 +120,21 @@ func _draw() -> void:
 		street()
 	elif location == "cafe":
 		cafe()
+	elif location in ["kitchen","office_kitchen"]:
+		box(Rect2(0,0,1280,555),Color("5b5b65"))
+		window(Rect2(100,110,290,170))
+		box(Rect2(120,390,880,135),Color("735c52"))
+		box(Rect2(105,375,910,22),Color("b09a81"))
+		box(Rect2(310,352,180,18),Color("ded0b7"),8)
+		box(Rect2(335,322,110,29),Color("bb956b"),5)
+		box(Rect2(785,280,110,95),Color("b2b4ad"),12)
+		line(Vector2(815,280),Vector2(855,280),Color("363d48"),7)
+		box(Rect2(580,250,95,115),Color("d4c7ac"))
+		if location == "office_kitchen":
+			box(Rect2(390,260,300,115),Color("92979b"),7)
+			box(Rect2(405,273,218,87),Color("28323d"),5)
+			draw_circle(Vector2(650,318),15,Color("d8c6a9"))
+		box(Rect2(1080,145,130,370),Color("6c5959"),4)
 	elif location == "office":
 		office()
 	else:

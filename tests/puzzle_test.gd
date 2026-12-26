@@ -30,6 +30,10 @@ func run() -> void:
 		check(not Rules.complete(data),kind+": not already solved")
 		check(Solutions.solve(data),kind+": solution through allowed actions")
 		check(Rules.valid(data),kind+": valid completed state")
+	for variant in range(3):
+		for kind in ["packing","network"]:
+			var varied = Rules.create(kind,variant)
+			check(Solutions.solve(varied) and Rules.valid(varied),"Variant is solvable: "+kind+str(variant))
 	var packing = Rules.create("packing")
 	check(not Rules.place(packing,0,Vector2i(0,0),0),"Bag rejects blocked pocket")
 	check(not Rules.place(packing,0,Vector2i(4,1),0),"Bag rejects overhanging item")
@@ -77,6 +81,21 @@ func run() -> void:
 	game.show_outcome()
 	check("Оставить прежний" in texts(game.layer),"Changed replay offers rejection")
 	check(not "Знания останутся с вами при любом выборе." in texts(game.layer),"Removed explanatory interface noise")
+	game.state.begin("alex","alex_hall")
+	game.state.seen_objects.clear()
+	game.show_location(false)
+	game.show_minigame()
+	Rules.place(game.state.game_data,1,Vector2i(1,0),0)
+	var kept = game.state.game_data.duplicate(true)
+	game.autosave()
+	game.show_location(false)
+	game.interact("back","@kitchen_back")
+	while is_instance_valid(game.dialog_panel): game.advance_dialogue()
+	game.state.episode = "alex_hall"
+	game.show_location(false)
+	game.show_minigame()
+	check(game.state.game_data == kept,"Bag progress survives kitchen detour")
+	game.show_location(false)
 	# Exact state round-trip for each new puzzle, including a partial board.
 	for kind in ["packing","network","coffee","parcels"]:
 		game.state.begin("alex","alex_room")

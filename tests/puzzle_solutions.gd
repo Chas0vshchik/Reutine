@@ -21,7 +21,7 @@ static func solve(data: Dictionary) -> bool:
 			if not pack_bag(data):
 				return false
 		"network":
-			var solution = Rules.solved_network()
+			var solution = Rules.solved_network(int(data.get("variant",0)))
 			for i in range(16):
 				var steps = 0
 				while int(data.board[i]) != int(solution[i]) and steps<4:
