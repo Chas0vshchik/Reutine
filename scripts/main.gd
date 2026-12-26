@@ -144,14 +144,10 @@ func reset_view(kind: String, location: String = "astral") -> void:
 	art.size = Vector2(1280,720)
 	layer.add_child(art)
 
-func header(title: String, subtitle: String = "") -> void:
-	panel(Rect2(0,0,1280,68),layer,Color("1b1f2a"))
-	label_at("Re:utine",Rect2(28,12,175,40),27,ACCENT)
-	label_at(title,Rect2(215,12,560,28),21)
-	if not subtitle.is_empty():
-		label_at(subtitle,Rect2(215,40,630,22),13,MUTED)
-	button("Сохранить",Rect2(907,15,155,38),save_now)
-	button("Меню",Rect2(1080,15,170,38),open_pause)
+func header(_title: String, _subtitle: String = "") -> void:
+	var menu_button = button("☰",Rect2(1210,16,50,50),open_pause)
+	menu_button.tooltip_text = "Меню"
+	menu_button.add_theme_font_size_override("font_size",28)
 
 func notify(value: String) -> void:
 	if is_instance_valid(notification):
@@ -284,12 +280,13 @@ func show_location(with_intro: bool = true) -> void:
 		dialogue(lines)
 
 func make_hotspot(data: Array) -> void:
-	if data[3] == "@game" and seen("game"):
+	if seen(str(data[0])) or (data[3] == "@game" and seen("game")):
 		return
 	var r: Array = data[2]
 	var item = Button.new()
 	item.position = Vector2(r[0],r[1])
 	item.size = Vector2(r[2],r[3])
+	item.set_meta("object_key",str(data[0]))
 	item.flat = false
 	item.focus_mode = Control.FOCUS_NONE
 	item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -376,18 +373,27 @@ func say(text: String, name_value: String = "") -> void:
 
 func mark_object(key: String) -> void:
 	state.seen_objects[state.episode+":"+key] = true
+	for index in range(hotspots.size()-1,-1,-1):
+		var hotspot = hotspots[index]
+		if hotspot.get_meta("object_key","") == key:
+			hotspots.remove_at(index)
+			hotspot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			hotspot.hide()
+			hotspot.queue_free()
 
 func seen(key: String) -> bool:
 	return bool(state.seen_objects.get(state.episode+":"+key,false))
 
 func interact(key: String, action: String) -> void:
-	if busy:
+	if busy or seen(key):
 		return
 	if not action.begins_with("@"):
 		mark_object(key)
 		say(action)
 		autosave()
 		return
+	if action not in ["@next", "@game", "@cafe", "@mia_cup"]:
+		mark_object(key)
 	match action:
 		"@next": go_next()
 		"@game":
