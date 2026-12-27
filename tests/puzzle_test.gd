@@ -34,6 +34,10 @@ func run() -> void:
 		for kind in ["packing","network"]:
 			var varied = Rules.create(kind,variant)
 			check(Solutions.solve(varied) and Rules.valid(varied),"Variant is solvable: "+kind+str(variant))
+	for variant in range(3):
+		for kind in ["packing","network","coffee","parcels","washing"]:
+			var changed_rule = Rules.create(kind,variant,true)
+			check(Rules.valid(changed_rule) and Solutions.solve(changed_rule) and Rules.valid(changed_rule),"Expanded or varied puzzle is solvable: "+kind+str(variant))
 	var packing = Rules.create("packing")
 	check(not Rules.place(packing,0,Vector2i(0,0),0),"Bag rejects blocked pocket")
 	check(not Rules.place(packing,0,Vector2i(4,1),0),"Bag rejects overhanging item")
@@ -96,6 +100,24 @@ func run() -> void:
 	game.show_minigame()
 	check(game.state.game_data == kept,"Bag progress survives kitchen detour")
 	game.show_location(false)
+	game.state.begin("alex","alex_lunch")
+	game.show_location(false)
+	game.show_minigame()
+	var microwave = game.puzzle
+	microwave.pointer = microwave.MICROWAVE_SWITCH.get_center()
+	microwave.press()
+	microwave.release()
+	microwave._process(2.0)
+	microwave.press()
+	check(not microwave.finished,"Stopping too early does not finish lunch")
+	microwave.press()
+	microwave._process(7.0)
+	check(microwave.data.overflow and not microwave.finished,"Leaving heat on overheats lunch")
+	microwave.press()
+	microwave._process(6.0)
+	microwave.press()
+	check(microwave.finished,"Stopping within the window finishes lunch")
+	game.show_location(false)
 	# Exact state round-trip for each new puzzle, including a partial board.
 	for kind in ["packing","network","coffee","parcels"]:
 		game.state.begin("alex","alex_room")
@@ -128,10 +150,8 @@ func run() -> void:
 	game.show_location(false)
 	game.show_minigame()
 	check(game.screen == "minigame","Intentional new episode run can replay the task")
-	var elapsed = game.clock
 	game.open_pause()
-	game._process(2)
-	check(not game.puzzle.active and game.clock == elapsed,"Pause disables puzzle interaction and timer")
+	check(not game.puzzle.active,"Pause disables puzzle interaction")
 	game.close_pause()
 	check(game.puzzle.active,"Puzzle resumes after pause")
 	for path in [game.state.storage_path,game.state.backup_path]:

@@ -111,7 +111,98 @@ func character(x: float, y: float, who: String) -> void:
 	line(Vector2(x+68,y+147),Vector2(x+50,y+207),skin,20)
 	line(Vector2(x-50,y+207),Vector2(x+25,y+211),skin,17)
 
+const BACKGROUNDS = {
+	"alex_room":"alex_bedroom_morning", "alex_hall":"alex_entryway_morning", "alex_home":"alex_bedroom_evening",
+	"alex_kitchen":"alex_kitchen_morning", "mia_room":"mia_room_morning", "sam_room":"sam_room_morning",
+	"alex_street":"street_cafe_morning", "sam_deliveries":"delivery_entry_day", "sam_call":"street_cafe_evening",
+	"alex_office":"alex_office_day", "alex_afternoon":"alex_office_day", "alex_lunch":"office_kitchen_lunch",
+	"alex_cafe":"cafe_morning_empty", "mia_shift":"cafe_barista_morning_furnished", "mia_evening":"cafe_evening_empty", "sam_evening":"cafe_evening_empty"
+}
+var episode: String
+var board_art: String
+var window_view: bool
+
+static var textures: Dictionary = {}
+
+static func art_texture(path: String) -> Texture2D:
+	var source = "res://assets/art/"+path+".png"
+	var texture: Texture2D = textures.get(source)
+	if texture == null:
+		if ResourceLoader.exists(source, "Texture2D"):
+			texture = ResourceLoader.load(source, "Texture2D") as Texture2D
+		if texture == null and FileAccess.file_exists(source):
+			var bitmap = Image.load_from_file(source)
+			if bitmap != null and not bitmap.is_empty():
+				texture = ImageTexture.create_from_image(bitmap)
+		if texture != null:
+			textures[source] = texture
+	return texture
+
+func paint_asset(path: String, rect: Rect2, tint: Color = Color.WHITE) -> bool:
+	var texture = art_texture(path)
+	if texture == null:
+		return false
+	draw_texture_rect(texture,rect,false,tint)
+	return true
+
+func paint_scene() -> bool:
+	var canvas = Rect2(0,0,1280,720)
+	if window_view:
+		if paint_asset("locations/mia_window_crowd",canvas): return true
+		if not paint_asset("locations/street_cafe_morning",canvas): return false
+		paint_asset("characters/alex_neutral",Rect2(725,165,188,282))
+		draw_rect(canvas,Color(0.19,0.28,0.38,0.16))
+		draw_rect(Rect2(612,0,13,720),Color("3a2932"))
+		return true
+	if not board_art.is_empty():
+		return paint_asset("minigames/"+board_art,canvas)
+	if location in ["menu","dream","astral"]:
+		if not paint_asset("locations/astral_background",canvas): return false
+		if location == "astral":
+			for i in range(7):
+				var available = i<3 or (i==3 and fourth_revealed)
+				paint_asset("characters/unknown_silhouette",Rect2(40+i*172,192,160,240), Color(1.65,1.65,1.65) if available else Color(0.7,0.7,0.8,0.55))
+		return true
+	if not BACKGROUNDS.has(episode): return false
+	if not paint_asset("locations/"+BACKGROUNDS[episode],canvas): return false
+	if episode == "sam_deliveries":
+		var resident = art_texture("characters/delivery_resident")
+		if resident:
+			var dimensions = resident.get_size() * (354.0/resident.get_height())
+			draw_texture_rect(resident,Rect2(Vector2(587-dimensions.x/2,582-dimensions.y),dimensions),false)
+	if episode in ["alex_street","sam_deliveries"]:
+		paint_asset("items/missing_notice",Rect2(595,220,110,145) if episode == "alex_street" else Rect2(915,225,120,160))
+	if location == "cafe" and (episode != "mia_shift" or visitor != "alex" or coffee_visit):
+		var portrait = visitor+"_neutral"
+		if ink and visitor == "alex": portrait = "alex_surprised"
+		if ink and visitor == "mia": portrait = "mia_smile"
+		var placement = Rect2(357,125,228,342)
+		if episode == "mia_shift": placement = Rect2(438,132,340,510)
+		if visitor == "sam": placement = Rect2(438,112,315,472.5)
+		if visitor == "mia": placement = Rect2(350,112,318,477)
+		paint_asset("characters/"+portrait,placement)
+		if visitor in ["mia","sam"] or episode == "mia_shift":
+			var backdrop = art_texture("locations/"+BACKGROUNDS[episode])
+			if backdrop:
+				var counter_top = 563.0 if episode == "mia_shift" else 500.0
+				var counter = Rect2(placement.position.x,counter_top,placement.size.x,720-counter_top)
+				var scale_to_texture = backdrop.get_size()/canvas.size
+				draw_texture_rect_region(backdrop,counter,Rect2(counter.position*scale_to_texture,counter.size*scale_to_texture))
+	if episode == "alex_cafe":
+		paint_asset("items/coffee_cup_"+("drawing" if ink else "plain"),Rect2(588,435,123,123))
+	if episode in ["alex_office","alex_afternoon"]:
+		paint_asset("characters/colleague_neutral",Rect2(722,106,354,531))
+		var office_texture = art_texture("locations/alex_office_day")
+		if office_texture:
+			var tabletop = Rect2(740,536,386,184)
+			var scale_to_texture = office_texture.get_size()/canvas.size
+			draw_texture_rect_region(office_texture,tabletop,Rect2(tabletop.position*scale_to_texture,tabletop.size*scale_to_texture))
+	return true
+
+var coffee_visit: bool
+
 func _draw() -> void:
+	if paint_scene(): return
 	box(Rect2(0,0,1280,720),DARK)
 	if location in ["astral", "menu", "dream"]:
 		astral()

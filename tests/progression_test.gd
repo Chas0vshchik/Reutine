@@ -32,9 +32,20 @@ func next() -> void:
 	close_dialog()
 	if game.state.episode == "alex_lunch":
 		game.show_minigame(); Solutions.solve(game.state.game_data); game.finish_minigame(true); close_dialog()
-		game.interact("message","Осмотрено"); close_dialog()
+
 	if game.state.episode == "alex_afternoon":
-		for key in ["check","draft"]: game.interact(key,"Осмотрено"); close_dialog()
+		game.show_minigame()
+		var scenario = Rules.verification_case(game.state.game_data)
+		var wrong_row: int = (scenario[0].find(scenario[2])+1)%6
+		game.puzzle.pointer = game.puzzle.verification_row(0,wrong_row).get_center()
+		game.puzzle.press()
+		check(not game.state.game_data.missing_found,"Incorrect selection leaves the puzzle open")
+		for column in range(2):
+			var row: int = scenario[column].find(scenario[column+2])
+			game.puzzle.pointer = game.puzzle.verification_row(column,row).get_center()
+			game.puzzle.press()
+		check(game.puzzle.finished,"Afternoon checks complete through monitor controls")
+		game.finish_minigame(true); close_dialog()
 		game.interact("send","@office_send"); close_dialog()
 	game.go_next()
 	if game.state.episode == "alex_lunch":
@@ -68,10 +79,20 @@ func mia_day(courage: bool = false) -> void:
 	interact("@drawings","sketch")
 	next()
 	complete_game()
-	interact("@mia_window","window")
-	interact("@mia_cup","cup")
+	if game.state.event("coffee"):
+		var handover: Button
+		for hotspot in game.hotspots:
+			check(hotspot.get_meta("object_key") != "window","Window is unavailable when Alex visits")
+			if hotspot.get_meta("object_key") == "cup": handover = hotspot
+		check(is_instance_valid(handover),"Handover is available after brewing")
+		if is_instance_valid(handover): handover.pressed.emit()
+		close_dialog()
+		check(game.seen("cup"),"Handover registers the served order")
+	else:
+		interact("@mia_window","window")
 	next()
 	interact("@support","support")
+	complete_game()
 	next()
 	finish()
 
@@ -84,7 +105,6 @@ func sam_day(listen: bool = false) -> void:
 	next()
 	interact("@support","support")
 	next()
-	interact("@call","call")
 	next()
 	finish()
 
@@ -128,21 +148,10 @@ func run() -> void:
 		check(game.state.knows("drawings"),"Mia unlocks coffee dream")
 		check(game.state.knows("friend"),"Sam reveals friend")
 		check(not game.state.canonical.contact,"No premature ending")
-		# A timed failure permits finishing the day; failed trial is rejectable.
 		start("alex","coffee","alex_hall")
 		game.show_minigame()
-		game.clock = 0.001
-		game._process(0.1)
-		close_dialog()
-		check(not game.state.minigame_success,"Timer failure")
-		next()
-		interact("@cafe")
-		check(game.state.episode == "alex_street","Failed timer prevents cafe")
-		next()
-		complete_game()
-		next()
-		next()
-		finish()
+		check(Rules.bag_size(game.state.game_data) == Vector2i(6,4),"Coffee repeat expands the bag")
+		check(game.state.game_data.placements.size() == 5,"Coffee repeat has five pieces")
 		alex_day(true)
 		check(game.state.canonical.coffee,"Coffee visit committed")
 		check(not game.state.canonical.drawing,"Coffee alone cannot create drawing")

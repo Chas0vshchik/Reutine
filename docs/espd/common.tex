@@ -1,0 +1,44 @@
+\documentclass[14pt,a4paper]{extarticle}
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\usepackage[russian]{babel}
+\usepackage[left=30mm,right=15mm,top=20mm,bottom=20mm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\setlength{\parindent}{1.25cm}
+\setlength{\emergencystretch}{2em}
+\newcommand{\front}[2]{
+\begin{titlepage}\centering
+\large НИЯУ МИФИ\\ Курс «Генеративный искусственный интеллект: модели и методы»\par
+\vspace{20mm}
+\begin{flushright}УТВЕРЖДАЮ\\
+\rule{52mm}{0.4pt} / \rule{34mm}{0.4pt}\\
+«\rule{9mm}{0.4pt}» \rule{27mm}{0.4pt} 20\rule{8mm}{0.4pt} г.
+\end{flushright}
+\vfill
+{\Large RE:UTINE. ЕЩЁ ОДНО УТРО\par}
+\vspace{5mm}{\large #1\par Лист утверждения\par}
+\vfill
+\begin{flushright}Выполнил: \rule{65mm}{0.4pt}\\Группа: \rule{37mm}{0.4pt}\end{flushright}
+\end{titlepage}
+\begin{titlepage}\centering
+\large НИЯУ МИФИ\par
+\vfill
+{\LARGE RE:UTINE\par}
+\vspace{6mm}{\Large Первая глава «Ещё одно утро»\par}
+\vspace{8mm}{\large #1\par}
+\vfill
+Учебный проект\par
+\end{titlepage}
+\section*{Аннотация}
+#2
+\clearpage\tableofcontents\clearpage
+}
+\newcommand{\changes}{
+\clearpage\section*{Лист регистрации изменений}
+\addcontentsline{toc}{section}{Лист регистрации изменений}
+\noindent\begin{tabular}{|p{13mm}|p{46mm}|p{44mm}|p{27mm}|}
+\hline Изм. & Номера листов & Основание & Дата / подпись \\ \hline
+ & & & \\[8mm] \hline
+\end{tabular}
+}
